@@ -26,13 +26,22 @@ class DocService {
         try {
             await client.query('BEGIN');
 
-            if (typeof keywords === 'string') {
+            console.log('[CREATE DOC] Received keywords:', keywords, 'Type:', typeof keywords);
+            
+            // Handle keywords properly
+            if (!keywords || keywords === '' || (Array.isArray(keywords) && keywords.length === 0)) {
+                keywords = [];
+            } else if (typeof keywords === 'string') {
                 try {
                     keywords = JSON.parse(keywords);
                 } catch (e) {
-                    keywords = keywords.split(',').map(k => k.trim());
+                    keywords = keywords.split(',').map(k => k.trim()).filter(k => k.length > 0);
                 }
+            } else if (!Array.isArray(keywords)) {
+                keywords = [];
             }
+            
+            console.log('[CREATE DOC] Processed keywords:', keywords);
 
             // Insert document
             const docQuery = `
@@ -98,12 +107,23 @@ class DocService {
         const result = await pool.query(query, [user_id]);
 
         // Generate signed URLs for each media file
+        console.log('[GET DOCS] Generating signed URLs for', result.rows.length, 'documents');
         for (const doc of result.rows) {
+            // Parse keywords from JSON string to array
+            if (doc.keywords && typeof doc.keywords === 'string') {
+                try {
+                    doc.keywords = JSON.parse(doc.keywords);
+                } catch (e) {
+                    doc.keywords = [];
+                }
+            }
+            
             if (doc.document_media) {
                 for (const media of doc.document_media) {
                     if (media.s3_key) {
                         const command = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: media.s3_key });
                         media.url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+                        console.log('[GET DOCS] Generated URL for:', media.s3_key);
                     }
                 }
             }
