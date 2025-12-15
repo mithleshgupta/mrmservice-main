@@ -122,8 +122,8 @@ class DocService {
                 for (const media of doc.document_media) {
                     if (media.s3_key) {
                         const command = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: media.s3_key });
-                        media.url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
-                        console.log('[GET DOCS] Generated URL for:', media.s3_key);
+                        media.file_url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+                        console.log('[GET DOCS] Generated file_url for:', media.s3_key);
                     }
                 }
             }
@@ -152,11 +152,20 @@ class DocService {
 
         // Generate signed URLs
         for (const doc of result.rows) {
+            // Parse keywords from JSON string to array
+            if (doc.keywords && typeof doc.keywords === 'string') {
+                try {
+                    doc.keywords = JSON.parse(doc.keywords);
+                } catch (e) {
+                    doc.keywords = [];
+                }
+            }
+            
             if (doc.document_media) {
                 for (const media of doc.document_media) {
                     if (media.s3_key) {
                         const command = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: media.s3_key });
-                        media.url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+                        media.file_url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
                     }
                 }
             }
@@ -179,13 +188,22 @@ class DocService {
         try {
             await client.query('BEGIN');
 
-            if (typeof keywords === 'string') {
+            console.log('[UPDATE DOC] Received keywords:', keywords, 'Type:', typeof keywords);
+            
+            // Handle keywords properly - same as create function
+            if (!keywords || keywords === '' || (Array.isArray(keywords) && keywords.length === 0)) {
+                keywords = [];
+            } else if (typeof keywords === 'string') {
                 try {
                     keywords = JSON.parse(keywords);
                 } catch (e) {
-                    keywords = keywords.split(',').map(k => k.trim());
+                    keywords = keywords.split(',').map(k => k.trim()).filter(k => k.length > 0);
                 }
+            } else if (!Array.isArray(keywords)) {
+                keywords = [];
             }
+            
+            console.log('[UPDATE DOC] Processed keywords:', keywords);
 
             const updateQuery = `
                 UPDATE documents
@@ -248,11 +266,21 @@ class DocService {
         if (result.rows.length === 0) throw new Error('Document not found.');
 
         const doc = result.rows[0];
+        
+        // Parse keywords from JSON string to array
+        if (doc.keywords && typeof doc.keywords === 'string') {
+            try {
+                doc.keywords = JSON.parse(doc.keywords);
+            } catch (e) {
+                doc.keywords = [];
+            }
+        }
+        
         if (doc.document_media) {
             for (const media of doc.document_media) {
                 if (media.s3_key) {
                     const command = new GetObjectCommand({ Bucket: BUCKET_NAME, Key: media.s3_key });
-                    media.url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+                    media.file_url = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
                 }
             }
         }
